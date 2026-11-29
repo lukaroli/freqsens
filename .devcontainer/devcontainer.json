@@ -1,0 +1,19 @@
+{
+  "name": "freqsens dev",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": ".."
+  },
+    "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "username": "dev",
+      "userUid": "automatic",
+      "userGid": "automatic"
+    }
+  },
+  "remoteUser": "dev",
+  "remoteEnv": {
+    "UV_LINK_MODE": "copy"
+  },
+  "postCreateCommand": "echo 'freqsens devcontainer ready!\n run: devpod ssh .'"
+}

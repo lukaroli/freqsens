@@ -1,0 +1,27 @@
+[project]
+name = "ref"
+version = "0.1.0"
+description = "Python reference implementation of Freqsens"
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = [
+    "numpy>=2.5.5",
+    "wasmtime>=51.0.0",
+]
+
+[project.scripts]
+ref = "ref:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+py-modules = ["iq_demodulator", "ref"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+    "ty>=0.0.113",
+]
