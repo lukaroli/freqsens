@@ -48,6 +48,7 @@ Run the example and checks from `ref/`.
 
 ```sh
 uv run --locked ref
+uv run --locked python -m unittest discover -s test -v
 uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked ty check
