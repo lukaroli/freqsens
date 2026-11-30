@@ -13,7 +13,7 @@ def main() -> None:
     samples = np.cos(tau * frequencies[0] * time)
 
     demodulator = IQDemodulator(
-        frequencies, sample_rate_hz=sample_rate_hz, lowpass_hz=20
+        frequencies, sample_rate_hz=sample_rate_hz, cutoff_ratio=0.05
     )
     magnitudes = demodulator.process(samples)
     for frequency, magnitude in zip(frequencies, magnitudes[-1], strict=True):

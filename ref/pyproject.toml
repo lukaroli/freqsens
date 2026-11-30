@@ -5,11 +5,13 @@ description = "Python reference implementation of Freqsens"
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = [
+    "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "wasmtime>=51.0.0",
 ]
 
 [project.scripts]
+plot-tonal-filterbank = "tonal_filterbank:main"
 ref = "ref:main"
 
 [build-system]
@@ -18,7 +20,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["iq_demodulator", "ref"]
+py-modules = ["iq_demodulator", "ref", "tonal_filterbank"]
 
 [dependency-groups]
 dev = [
