@@ -22,6 +22,28 @@ The output is raw I/Q magnitude. A settled real tone centered on a channel
 yields about half its peak amplitude when the filter sufficiently rejects its
 negative-frequency image.
 
+## Equal-tempered filter bank
+
+`TonalFilterBank` takes an inclusive note range in scientific pitch notation
+such as `A0`, `F#3`, or `Bb3`. The grid uses A4 = 440 Hz. The default of one
+step per semitone gives 12 channels per octave. Set `steps_per_semitone` to
+`2` for 24 or `4` for 48.
+
+```python
+from tonal_filterbank import TonalFilterBank
+
+bank = TonalFilterBank("A0", "C8", sample_rate_hz=48_000, steps_per_semitone=2)
+magnitudes = bank.process([0.1, 0.2, 0.3])  # Shape (3, 175)
+frequencies = bank.frequencies_hz
+delays = bank.group_delay_seconds
+```
+
+The cutoff defaults to the ratio that makes neighboring channels meet at their
+−3 dB points. Pass `cutoff_ratio` to set it explicitly. The frequency and
+center-frequency group-delay arrays match the columns of the magnitude output.
+
+## Run the reference implementation
+
 Run the example and checks from `ref/`.
 
 ```sh

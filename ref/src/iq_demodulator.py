@@ -45,10 +45,21 @@ class IQDemodulator:
 
         self._sample_rate_hz = sample_rate_hz
         self._frequencies_hz = targets.copy()
+        self._group_delay_seconds = sqrt(2) / (2 * warped_cutoff) / sample_rate_hz
         self._phase_step = tau * normalized_frequencies
         self._phase = np.zeros(targets.size, dtype=np.float64)
         self._delay_1 = np.zeros(targets.size, dtype=np.complex128)
         self._delay_2 = np.zeros_like(self._delay_1)
+
+    @property
+    def frequencies_hz(self) -> NDArray[np.float64]:
+        """Return the channel centers in output order."""
+        return self._frequencies_hz.copy()
+
+    @property
+    def group_delay_seconds(self) -> NDArray[np.float64]:
+        """Return the group delay at each channel's center frequency."""
+        return self._group_delay_seconds.copy()
 
     def channel_response(
         self, frequencies_hz: NDArray[np.float64], *, channel: int
