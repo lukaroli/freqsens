@@ -11,8 +11,8 @@ dependencies = [
 ]
 
 [project.scripts]
-plot-tonal-filterbank = "tonal_filterbank:main"
-ref = "ref:main"
+freqsens = "freqsens:main"
+plot-tonal-filterbank = "freqsens:plot_filterbank_main"
 
 [build-system]
 requires = ["setuptools>=77"]
@@ -20,7 +20,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-py-modules = ["iq_demodulator", "ref", "tonal_filterbank"]
+py-modules = ["freqsens", "iq_demodulator", "tonal_filterbank"]
 
 [dependency-groups]
 dev = [

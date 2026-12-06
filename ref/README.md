@@ -46,25 +46,35 @@ The cutoff defaults to the ratio that makes neighboring channels meet at their
 −3 dB points. Pass `cutoff_ratio` to set it explicitly. The frequency and
 center-frequency group-delay arrays match the columns of the magnitude output.
 
-## Run the reference implementation
+## Run the tests and checks
 
-Run the example and checks from `ref/`.
+Run these commands from `ref/`.
 
 ```sh
-uv run --locked ref
 uv run --locked python -m unittest discover -s test -v
 uv run --locked ruff check
 uv run --locked ruff format --check
 uv run --locked ty check
 ```
 
-## Reproduce the tonal filter bank plot
+## Plot with the `freqsens` CLI
 
-From the repository root, render the 88 channels from A0 to C8 at 48 kHz with a default 5% cutoff ratio.
+Run these commands from the repository root.
 
 ```sh
-uv run --locked --project ref plot-tonal-filterbank --default-cutoff doc/images/tonal_filterbank.png
+uv run --locked --project ref freqsens filterbank doc/images/tonal_filterbank.png
+uv run --locked --project ref freqsens response channel.png --frequency 440 --filter-order 4
+uv run --locked --project ref freqsens spectrogram recording.wav spectrogram.png
 ```
 
-Pass `--filter-order 4` to plot a fourth-order bank. The generator is also
-available as `tonal_filterbank.plot_tonal_filterbank(path, filter_order=4)`.
+`filterbank` plots the 88 channels from A0 to C8 at 48 kHz with the original 5%
+cutoff ratio. Use `--default-cutoff` for the spacing-derived cutoff. `response`
+shows magnitude and phase around one channel’s passband.
+
+`spectrogram` reads uncompressed 8-, 16-, 24-, or 32-bit PCM WAV at its recorded
+sample rate and averages the audio channels to mono. It uses A0–C8 and the
+spacing-derived cutoff by default. Set `--start-note` and `--end-note` for a
+different pitch range, with all channels at or below the recording's Nyquist
+frequency. Each envelope is shifted earlier by its center-frequency group
+delay and interpolated onto a common time grid. The analysis adds silence at
+the end to account for the delay and plots the recording's original duration.
