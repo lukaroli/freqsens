@@ -10,6 +10,8 @@ from numpy.typing import ArrayLike, NDArray
 
 from iq_demodulator import IQDemodulator
 
+_DEFAULT_PLOT_CUTOFF_RATIO = 0.05
+
 
 def _note_number(note: str) -> int:
     match = fullmatch(r"([A-Ga-g])([#♯b♭]?)(-?[0-9]+)", note)
@@ -33,6 +35,7 @@ class TonalFilterBank:
         sample_rate_hz: float,
         steps_per_semitone: int = 1,
         cutoff_ratio: float | None = None,
+        filter_order: int = 2,
     ) -> None:
         if (
             isinstance(steps_per_semitone, bool)
@@ -68,7 +71,10 @@ class TonalFilterBank:
         pitches = start + steps / steps_per_semitone
         frequencies = 440 * 2.0 ** ((pitches - 69) / 12)
         self._demodulator = IQDemodulator(
-            frequencies, sample_rate_hz=sample_rate_hz, cutoff_ratio=cutoff_ratio
+            frequencies,
+            sample_rate_hz=sample_rate_hz,
+            cutoff_ratio=cutoff_ratio,
+            filter_order=filter_order,
         )
         self._cutoff_ratio = cutoff_ratio
 
@@ -102,15 +108,26 @@ class TonalFilterBank:
         return self._demodulator.process(samples)
 
 
-def plot_tonal_filterbank(output_path: str | Path) -> None:
-    """Save the A0–C8 response plot at 48 kHz with a 5% cutoff ratio."""
+def plot_tonal_filterbank(
+    output_path: str | Path,
+    *,
+    cutoff_ratio: float | None = _DEFAULT_PLOT_CUTOFF_RATIO,
+    filter_order: int = 2,
+) -> None:
+    """Save the A0–C8 response plot at 48 kHz. Use None for the bank's cutoff default."""
     from matplotlib import rc_context
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.ticker import FuncFormatter, NullLocator
 
     sample_rate = 48_000
-    bank = TonalFilterBank("A0", "C8", sample_rate_hz=sample_rate, cutoff_ratio=0.05)
+    bank = TonalFilterBank(
+        "A0",
+        "C8",
+        sample_rate_hz=sample_rate,
+        cutoff_ratio=cutoff_ratio,
+        filter_order=filter_order,
+    )
     centers = bank.frequencies_hz
     nyquist = sample_rate / 2
     full_grid = np.linspace(-nyquist, nyquist, 12_001)
@@ -218,7 +235,8 @@ def plot_tonal_filterbank(output_path: str | Path) -> None:
         figure.text(
             0.095,
             0.035,
-            "Complex I/Q response  ·  Each channel’s −3 dB cutoff is 5% of its center frequency",
+            "Complex I/Q response  ·  Each channel’s −3 dB cutoff is "
+            f"{100 * bank.cutoff_ratio:.4g}% of its center frequency",
             fontsize=10,
             color="#425A6E",
         )
@@ -231,4 +249,16 @@ def plot_tonal_filterbank(output_path: str | Path) -> None:
 def main() -> None:
     parser = ArgumentParser(description="Plot the A0–C8 tonal filter bank.")
     parser.add_argument("output_path", type=Path, help="path to the output PNG")
-    plot_tonal_filterbank(parser.parse_args().output_path)
+    parser.add_argument(
+        "--default-cutoff",
+        action="store_const",
+        const=None,
+        default=_DEFAULT_PLOT_CUTOFF_RATIO,
+        dest="cutoff_ratio",
+        help="derive the cutoff from the channel spacing",
+    )
+    parser.add_argument("--filter-order", type=int, default=2, help="Butterworth order")
+    args = parser.parse_args()
+    plot_tonal_filterbank(
+        args.output_path, cutoff_ratio=args.cutoff_ratio, filter_order=args.filter_order
+    )

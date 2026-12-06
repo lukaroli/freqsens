@@ -1,9 +1,11 @@
 # Python reference implementation
 
 `IQDemodulator` tracks a set of frequencies in a stream of real samples. Each
-channel mixes the input to baseband, applies a second-order Butterworth low-pass
-to I and Q, and returns the magnitude. The digital −3 dB cutoff for each channel
-is its target frequency multiplied by `cutoff_ratio`. A ratio of `0.05` gives
+channel mixes the input to baseband, applies a Butterworth low-pass to I and Q,
+and returns the magnitude. `filter_order` accepts positive integers and defaults
+to 2. Higher orders give steeper rejection and add group delay. Each channel's
+digital −3 dB cutoff is its target frequency multiplied by `cutoff_ratio`.
+A ratio of `0.05` gives
 cutoffs of 22 Hz and 44 Hz for targets of 440 Hz and 880 Hz, respectively.
 Target frequencies must be positive and at or below Nyquist. The resulting
 cutoffs must be above zero and below Nyquist.
@@ -32,7 +34,9 @@ step per semitone gives 12 channels per octave. Set `steps_per_semitone` to
 ```python
 from tonal_filterbank import TonalFilterBank
 
-bank = TonalFilterBank("A0", "C8", sample_rate_hz=48_000, steps_per_semitone=2)
+bank = TonalFilterBank(
+    "A0", "C8", sample_rate_hz=48_000, steps_per_semitone=2, filter_order=4
+)
 magnitudes = bank.process([0.1, 0.2, 0.3])  # Shape (3, 175)
 frequencies = bank.frequencies_hz
 delays = bank.group_delay_seconds
@@ -56,11 +60,11 @@ uv run --locked ty check
 
 ## Reproduce the tonal filter bank plot
 
-From the repository root, render the 88 channels from A0 to C8 at 48 kHz with a
-5% cutoff ratio.
+From the repository root, render the 88 channels from A0 to C8 at 48 kHz with a default 5% cutoff ratio.
 
 ```sh
-uv run --locked --project ref plot-tonal-filterbank doc/images/tonal_filterbank.png
+uv run --locked --project ref plot-tonal-filterbank --default-cutoff doc/images/tonal_filterbank.png
 ```
 
-The same generator is available as `tonal_filterbank.plot_tonal_filterbank(path)`.
+Pass `--filter-order 4` to plot a fourth-order bank. The generator is also
+available as `tonal_filterbank.plot_tonal_filterbank(path, filter_order=4)`.

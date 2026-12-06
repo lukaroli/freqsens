@@ -54,10 +54,17 @@ class TonalFilterBankTest(TestCase):
 
     def test_custom_cutoff_and_streaming_match_the_underlying_demodulator(self) -> None:
         bank = TonalFilterBank(
-            "A4", "A#4", sample_rate_hz=8000, steps_per_semitone=2, cutoff_ratio=0.05
+            "A4",
+            "A#4",
+            sample_rate_hz=8000,
+            steps_per_semitone=2,
+            cutoff_ratio=0.05,
+            filter_order=4,
         )
         centers = bank.frequencies_hz
-        manual = IQDemodulator(centers, sample_rate_hz=8000, cutoff_ratio=0.05)
+        manual = IQDemodulator(
+            centers, sample_rate_hz=8000, cutoff_ratio=0.05, filter_order=4
+        )
 
         self.assertEqual(bank.cutoff_ratio, 0.05)
         assert_array_equal(bank.group_delay_seconds, manual.group_delay_seconds)
