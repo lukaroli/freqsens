@@ -1,0 +1,51 @@
+#ifndef FREQSENS_APP_VIEW_H
+#define FREQSENS_APP_VIEW_H
+
+#include "spectrogram.h"
+
+#include <stdbool.h>
+
+typedef struct waterfall_view waterfall_view;
+
+typedef enum { WATERFALL_INFERNO, WATERFALL_MAGMA, WATERFALL_VIRIDIS } waterfall_palette;
+
+typedef struct {
+    float yaw;
+    float tilt;
+    float zoom;
+    size_t steps_per_semitone;
+    double cutoff_ratio;
+    unsigned int filter_order;
+    waterfall_palette palette;
+    bool options_open;
+    bool microphone;
+    bool paused;
+    bool microphone_unavailable;
+    bool settings_unavailable;
+} waterfall_state;
+
+typedef enum {
+    WATERFALL_NONE,
+    WATERFALL_ORBIT,
+    WATERFALL_OPTIONS,
+    WATERFALL_PAUSE,
+    WATERFALL_SOURCE,
+    WATERFALL_DENSITY,
+    WATERFALL_RATIO,
+    WATERFALL_ORDER,
+    WATERFALL_PALETTE,
+} waterfall_control;
+
+typedef struct {
+    waterfall_control control;
+    double value;
+} waterfall_action;
+
+waterfall_view *waterfall_create(size_t channels);
+void waterfall_destroy(waterfall_view *view);
+waterfall_action waterfall_hit_test(const waterfall_state *state, int width, int height, int x,
+                                    int y);
+void waterfall_draw(waterfall_view *view, const spectrogram *model, const waterfall_state *state,
+                    int width, int height, int pixel_width, int pixel_height);
+
+#endif
