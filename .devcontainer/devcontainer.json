@@ -2,9 +2,12 @@
   "name": "freqsens dev",
   "build": {
     "dockerfile": "../Dockerfile",
-    "context": ".."
+    "context": "..",
+    "args": {
+      "INSTALL_ARM64_APP_DEPS": "1"
+    }
   },
-    "features": {
+  "features": {
     "ghcr.io/devcontainers/features/common-utils:2": {
       "username": "dev",
       "userUid": "automatic",

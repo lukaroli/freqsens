@@ -22,14 +22,22 @@ at the top. The viewer starts capturing from the default microphone and displays
 the signal in Inferno. It buffers the faster channels to align them with the
 lowest channel's group delay.
 
-Build with a C11 compiler, Make, pkg-config, SDL2, FreeType, and OpenGL ES 2.0 development
-headers. On Debian or Ubuntu, install `build-essential`, `pkg-config`,
-`libsdl2-dev`, `libfreetype-dev`, and `libgles-dev`.
+Build with a C11 compiler, Make, CMake 3.24 or newer, Ninja, pkg-config, and
+development headers for FreeType, EGL, and OpenGL ES. SDL3 3.4.22 is bundled
+in `app/lib/`. Make verifies the release archive's SHA-256 and builds SDL3
+statically from the bundled source. The Dockerfile installs the build tools
+and Linux audio and display development packages.
 
 ```sh
 make -j
 ./build/app/linux/freqsens
 ```
+
+The devcontainer also installs the arm64 viewer dependencies on amd64 hosts.
+To include them in a standalone Docker build, pass
+`--build-arg INSTALL_ARM64_APP_DEPS=1`. Build the arm64 viewer in that image with
+`make -j TARGET_TRIPLE=aarch64-linux-gnu`. Its binary is written to
+`build/aarch64-linux-gnu/app/linux/freqsens`.
 
 Click the gear or press `O` to overlay the left options panel on the full-window
 spectrogram. It offers 12, 24, or 48 tones per octave, Butterworth orders 1–8,
@@ -42,8 +50,8 @@ in the palette. The default range is −72 to 0 dBFS, and the handles can move
 between −100 and 0 dBFS. A narrower range makes smaller level differences
 produce larger color changes. The slider recolors the visible history as you drag.
 
-The build copies the bundled Manrope font and its license from `assets/` into
-the app's `assets/` directory next to the executable.
+The build copies the bundled Manrope font and the Manrope and SDL3 licenses
+into the app's `assets/` directory next to the executable.
 
 Drag the plot to orbit in 3D, scroll to zoom, press `R` for the near-overhead
 view, and press `Esc` to quit.

@@ -19,6 +19,20 @@ RUN set -eux; \
     ln -s /usr/bin/clang-23 /usr/local/bin/clang; \
     rm -rf /var/lib/apt/lists/*
 
+ARG INSTALL_ARM64_APP_DEPS=0
+RUN set -eux; \
+    set -- libasound2-dev libdecor-0-dev libegl-dev libfreetype-dev libgles-dev \
+        libpipewire-0.3-dev libpulse-dev libwayland-dev libx11-dev libxcursor-dev \
+        libxext-dev libxfixes-dev libxi-dev libxkbcommon-dev libxrandr-dev libxss-dev libxtst-dev; \
+    if [ "$INSTALL_ARM64_APP_DEPS" = 1 ] && [ "$(dpkg --print-architecture)" = amd64 ]; then \
+        dpkg --add-architecture arm64; \
+        for package; do set -- "$@" "$package:arm64"; done; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        cmake make ninja-build pkg-config wayland-protocols "$@"; \
+    rm -rf /var/lib/apt/lists/*
+
 RUN set -eux; \
     curl -fsSL https://astral.sh/uv/0.13.10/install.sh -o /tmp/uv-install.sh; \
     UV_UNMANAGED_INSTALL=/usr/local/bin sh /tmp/uv-install.sh; \
@@ -36,7 +50,8 @@ USER dev
 RUN uv sync --project /freqsens/ref --locked --no-install-project --no-cache
 USER root
 
-ENV PATH="/home/dev/.venvs/freqsens-ref/bin:${PATH}"
+ENV PATH="/home/dev/.venvs/freqsens-ref/bin:${PATH}" \
+    CC=clang
 
 COPY --chown=dev:dev . /freqsens
 
