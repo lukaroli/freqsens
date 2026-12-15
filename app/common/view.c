@@ -237,17 +237,23 @@ static void draw_surface(waterfall_view *view, const spectrogram *model,
                          const waterfall_state *state)
 {
     size_t channels = view->channels;
+    float color_scale = 1.0f / (float)(state->color_max_db - state->color_min_db);
+    float height_scale = 1.0f / (float)-WATERFALL_DEFAULT_COLOR_MIN_DB;
     for (size_t row = 0; row < SPECTROGRAM_ROWS; ++row) {
         float time = (float)row / (SPECTROGRAM_ROWS - 1);
-        const float *levels = spectrogram_row(model, SPECTROGRAM_ROWS - 1 - row);
+        const float *levels_db = spectrogram_row_db(model, SPECTROGRAM_ROWS - 1 - row);
         float shade = 0.58f + 0.42f * time;
         for (size_t channel = 0; channel < channels; ++channel) {
             float pitch = (float)channel / (float)(channels - 1);
-            float level = levels[channel];
-            color tint = level_color(state->palette, level);
+            float db = levels_db[channel];
+            float height =
+                fminf(1.0f, fmaxf(0.0f, (db - WATERFALL_DEFAULT_COLOR_MIN_DB) * height_scale));
+            float intensity =
+                fminf(1.0f, fmaxf(0.0f, (db - (float)state->color_min_db) * color_scale));
+            color tint = level_color(state->palette, intensity);
             view->surface[row * channels + channel] = (vertex){
                 time_half_width * (2.0f * time - 1.0f),
-                1.16f * level * level,
+                1.16f * height * height,
                 pitch_half_depth * (1.0f - 2.0f * pitch),
                 {tint.r * shade, tint.g * shade, tint.b * shade},
             };
@@ -301,10 +307,13 @@ static const option_row options[] = {
 };
 
 static const rectangle gear_box = {26, 24, 44, 44};
-static const rectangle option_panel = {26, 81, 340, 330};
+static const rectangle option_panel = {26, 81, 340, 372};
 static const rectangle auto_box = {291, 196, 56, 27};
 static const rectangle slider_hit_box = {44, 227, 304, 31};
 static const rectangle slider_track = {52, 240, 288, 4};
+static const rectangle color_range_hit_box = {44, 420, 304, 29};
+static const rectangle color_range_track = {52, 430, 288, 4};
+enum { color_range_min_span_db = 6 };
 static const double ratio_min = 0.005;
 static const double ratio_max = 0.10;
 
@@ -325,6 +334,28 @@ double waterfall_ratio_at(int x)
     return round(2000.0 * (ratio_min + (ratio_max - ratio_min) * fraction)) / 2000.0;
 }
 
+static float color_handle_x(int db)
+{
+    float fraction =
+        (float)(db - SPECTROGRAM_MIN_DB) / (float)(WATERFALL_MAX_COLOR_DB - SPECTROGRAM_MIN_DB);
+    return color_range_track.x + fraction * color_range_track.w;
+}
+
+void waterfall_drag_color_range(waterfall_state *state, int x)
+{
+    float fraction =
+        fminf(1.0f, fmaxf(0.0f, ((float)x - color_range_track.x) / color_range_track.w));
+    int db = SPECTROGRAM_MIN_DB +
+             (int)roundf(fraction * (float)(WATERFALL_MAX_COLOR_DB - SPECTROGRAM_MIN_DB));
+    if (state->color_dragging == WATERFALL_COLOR_MIN) {
+        int limit = state->color_max_db - color_range_min_span_db;
+        state->color_min_db = db < limit ? db : limit;
+    } else if (state->color_dragging == WATERFALL_COLOR_MAX) {
+        int limit = state->color_min_db + color_range_min_span_db;
+        state->color_max_db = db > limit ? db : limit;
+    }
+}
+
 waterfall_action waterfall_hit_test(const waterfall_state *state, int width, int height, int x,
                                     int y)
 {
@@ -334,6 +365,11 @@ waterfall_action waterfall_hit_test(const waterfall_state *state, int width, int
     if (state->options_open && contains(option_panel, x, y)) {
         if (contains(slider_hit_box, x, y)) {
             return (waterfall_action){WATERFALL_RATIO, waterfall_ratio_at(x)};
+        }
+        if (contains(color_range_hit_box, x, y)) {
+            float middle =
+                (color_handle_x(state->color_min_db) + color_handle_x(state->color_max_db)) / 2.0f;
+            return (waterfall_action){x < middle ? WATERFALL_COLOR_MIN : WATERFALL_COLOR_MAX, 0};
         }
         if (contains(auto_box, x, y)) {
             return (waterfall_action){WATERFALL_AUTO_RATIO, 0};
@@ -487,6 +523,14 @@ static double selected_option(const waterfall_state *state, waterfall_control co
     }
 }
 
+static void draw_slider_thumb(waterfall_view *view, rectangle track, float x, bool dragging,
+                              int width, int height)
+{
+    float radius = dragging ? 9.0f : 7.0f;
+    rounded(view, (rectangle){x - radius, track.y + track.h / 2 - radius, 2 * radius, 2 * radius},
+            radius, accent, width, height);
+}
+
 static void draw_ratio(waterfall_view *view, const spectrogram *model, const waterfall_state *state,
                        int width, int height)
 {
@@ -504,13 +548,30 @@ static void draw_ratio(waterfall_view *view, const spectrogram *model, const wat
     rounded(view, slider_track, 2, border, width, height);
     rounded(view, (rectangle){slider_track.x, slider_track.y, position - slider_track.x, 4}, 2,
             accent, width, height);
-    float radius = state->ratio_dragging ? 9.0f : 7.0f;
-    rounded(view,
-            (rectangle){position - radius, slider_track.y + 2 - radius, 2 * radius, 2 * radius},
-            radius, accent, width, height);
+    draw_slider_thumb(view, slider_track, position, state->ratio_dragging, width, height);
     label(view, "0.5%", 46, 267, 12, muted, width, height);
     label(view, "10%", 346 - font_atlas_width(&view->font, "10%", 12), 267, 12, muted, width,
           height);
+}
+
+static void draw_color_range(waterfall_view *view, const waterfall_state *state, int width,
+                             int height)
+{
+    char value[32];
+    snprintf(value, sizeof(value), "%d to %d dBFS", state->color_min_db, state->color_max_db);
+    label(view, "Color range", 44, 413, 14, muted, width, height);
+    label(view, value, 348 - font_atlas_width(&view->font, value, 14), 413, 14, text_color, width,
+          height);
+
+    rectangle track = color_range_track;
+    float left = color_handle_x(state->color_min_db);
+    float right = color_handle_x(state->color_max_db);
+    rounded(view, track, 2, border, width, height);
+    rounded(view, (rectangle){left, track.y, right - left, track.h}, 2, accent, width, height);
+    draw_slider_thumb(view, track, left, state->color_dragging == WATERFALL_COLOR_MIN, width,
+                      height);
+    draw_slider_thumb(view, track, right, state->color_dragging == WATERFALL_COLOR_MAX, width,
+                      height);
 }
 
 static void draw_options(waterfall_view *view, const spectrogram *model,
@@ -539,6 +600,7 @@ static void draw_options(waterfall_view *view, const spectrogram *model,
         }
     }
     draw_ratio(view, model, state, width, height);
+    draw_color_range(view, state, width, height);
 }
 
 static void draw_overlay(waterfall_view *view, const spectrogram *model,

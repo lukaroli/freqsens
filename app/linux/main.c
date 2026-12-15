@@ -26,6 +26,8 @@ static const waterfall_state initial_view = {
     .steps_per_semitone = 1,
     .filter_order = 2,
     .palette = WATERFALL_INFERNO,
+    .color_min_db = WATERFALL_DEFAULT_COLOR_MIN_DB,
+    .color_max_db = WATERFALL_MAX_COLOR_DB,
     .pointer_x = -1,
     .pointer_y = -1,
 };
@@ -101,6 +103,7 @@ static void apply_action(application *app, waterfall_action action)
         break;
     case WATERFALL_OPTIONS:
         app->view.ratio_dragging = false;
+        app->view.color_dragging = WATERFALL_NONE;
         app->view.options_open = !app->view.options_open;
         break;
     case WATERFALL_DENSITY:
@@ -121,6 +124,11 @@ static void apply_action(application *app, waterfall_action action)
         break;
     case WATERFALL_PALETTE:
         app->view.palette = (waterfall_palette)action.value;
+        break;
+    case WATERFALL_COLOR_MIN:
+    case WATERFALL_COLOR_MAX:
+        app->view.color_dragging = action.control;
+        waterfall_drag_color_range(&app->view, app->view.pointer_x);
         break;
     case WATERFALL_NONE:
         break;
@@ -197,6 +205,8 @@ static void handle_events(application *app, SDL_Window *window)
                     next.cutoff_ratio = waterfall_ratio_at(event.button.x);
                     apply_filter_settings(app, next);
                 }
+                waterfall_drag_color_range(&app->view, event.button.x);
+                app->view.color_dragging = WATERFALL_NONE;
             }
             break;
         case SDL_MOUSEMOTION:
@@ -204,6 +214,9 @@ static void handle_events(application *app, SDL_Window *window)
             app->view.pointer_y = event.motion.y;
             if (app->view.ratio_dragging && (event.motion.state & SDL_BUTTON_LMASK)) {
                 app->view.ratio_preview = waterfall_ratio_at(event.motion.x);
+            } else if (app->view.color_dragging != WATERFALL_NONE &&
+                       (event.motion.state & SDL_BUTTON_LMASK)) {
+                waterfall_drag_color_range(&app->view, event.motion.x);
             } else if (app->dragging && (event.motion.state & SDL_BUTTON_LMASK)) {
                 app->view.yaw =
                     fmaxf(-0.88f, fminf(0.88f, app->view.yaw + 0.007f * event.motion.xrel));
@@ -227,6 +240,7 @@ static void handle_events(application *app, SDL_Window *window)
             } else if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                 app->dragging = false;
                 app->view.ratio_dragging = false;
+                app->view.color_dragging = WATERFALL_NONE;
             }
             break;
         case SDL_AUDIODEVICEREMOVED:

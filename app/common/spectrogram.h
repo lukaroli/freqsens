@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-enum { SPECTROGRAM_ROWS = 181 };
+enum { SPECTROGRAM_ROWS = 181, SPECTROGRAM_MIN_DB = -100 };
 
 typedef struct spectrogram spectrogram;
 
@@ -14,6 +14,6 @@ void spectrogram_reset(spectrogram *model);
 void spectrogram_push(spectrogram *model, const float *samples, size_t count);
 size_t spectrogram_channels(const spectrogram *model);
 double spectrogram_cutoff_ratio(const spectrogram *model);
-const float *spectrogram_row(const spectrogram *model, size_t age);
+const float *spectrogram_row_db(const spectrogram *model, size_t age);
 
 #endif

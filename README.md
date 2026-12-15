@@ -37,6 +37,11 @@ and Inferno, Magma, or Viridis. Drag the filter ratio slider from 0.5% to
 10% and release to apply it, or select **Auto** for the spacing-derived ratio.
 Changing the filter settings starts a new analysis history.
 
+The **Color range** slider sets the dBFS levels for the first and last colors
+in the palette. The default range is −72 to 0 dBFS, and the handles can move
+between −100 and 0 dBFS. A narrower range makes smaller level differences
+produce larger color changes. The slider recolors the visible history as you drag.
+
 The build copies the bundled Manrope font and its license from `assets/` into
 the app's `assets/` directory next to the executable.
 
