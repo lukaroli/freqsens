@@ -11,13 +11,11 @@ enum { block_samples = 256 };
 struct spectrogram {
     freqsens_filterbank *bank;
     size_t channels;
-    unsigned int sample_rate;
     size_t hop;
     size_t hop_samples;
     size_t history_next;
     size_t raw_next;
     size_t raw_rows;
-    double delay_seconds;
     double *magnitudes;
     double *power;
     double *offsets;
@@ -39,12 +37,10 @@ spectrogram *spectrogram_create(unsigned int sample_rate, size_t steps_per_semit
         return NULL;
     }
 
-    model->sample_rate = sample_rate;
     model->channels = freqsens_filterbank_channel_count(model->bank);
     model->hop = sample_rate / 75;
     const double *delays = freqsens_filterbank_group_delay_seconds(model->bank);
     double max_delay = delays[0];
-    model->delay_seconds = max_delay;
     size_t channels = model->channels;
     model->raw_rows = (size_t)ceil(max_delay * sample_rate / (double)model->hop) + 2;
     model->history = calloc(SPECTROGRAM_ROWS * channels, sizeof(*model->history));
@@ -148,12 +144,10 @@ void spectrogram_push(spectrogram *model, const float *samples, size_t count)
 
 size_t spectrogram_channels(const spectrogram *model) { return model->channels; }
 
-double spectrogram_history_seconds(const spectrogram *model)
+double spectrogram_cutoff_ratio(const spectrogram *model)
 {
-    return (double)(SPECTROGRAM_ROWS - 1) * (double)model->hop / model->sample_rate;
+    return freqsens_filterbank_cutoff_ratio(model->bank);
 }
-
-double spectrogram_delay_seconds(const spectrogram *model) { return model->delay_seconds; }
 
 const float *spectrogram_row(const spectrogram *model, size_t age)
 {

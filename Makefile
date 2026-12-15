@@ -7,7 +7,7 @@ PKG_CONFIG ?= pkg-config
 CFLAGS ?= -O3
 
 CORE_SOURCES := src/demodulator/demodulator.c src/filterbank/filterbank.c
-COMMON_SOURCES := app/common/spectrogram.c app/common/view.c
+COMMON_SOURCES := app/common/font.c app/common/spectrogram.c app/common/view.c
 
 -include app/$(PLATFORM)/build.mk
 
@@ -15,6 +15,7 @@ CORE_OBJECTS := $(CORE_SOURCES:%.c=$(BUILD_DIR)/%.o)
 APP_OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(COMMON_SOURCES) $(PLATFORM_SOURCES))
 CORE_LIBRARY := $(BUILD_DIR)/src/libfreqsens.a
 APP_BINARY := $(BUILD_DIR)/app/$(PLATFORM)/freqsens
+APP_ASSETS := $(addprefix $(BUILD_DIR)/app/$(PLATFORM)/assets/,Manrope.ttf Manrope-OFL.txt)
 BUILD_OPTIONS := $(BUILD_DIR)/.options
 
 ifeq ($(SIMD),1)
@@ -30,8 +31,12 @@ core: $(CORE_LIBRARY)
 ifneq ($(strip $(PLATFORM_SOURCES)),)
 app: $(APP_BINARY)
 
-$(APP_BINARY): $(APP_OBJECTS) $(CORE_LIBRARY)
+$(APP_BINARY): $(APP_OBJECTS) $(CORE_LIBRARY) | $(APP_ASSETS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(PLATFORM_LDLIBS) $(LDLIBS) -lm
+
+$(BUILD_DIR)/app/$(PLATFORM)/assets/%: assets/%
+	@mkdir -p $(@D)
+	cp $< $@
 else
 app:
 	@echo "No application target for PLATFORM=$(PLATFORM). Use 'make core' for the library." >&2
@@ -55,6 +60,6 @@ $(BUILD_OPTIONS): FORCE
 	@if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
 clean:
-	rm -f $(CORE_OBJECTS) $(APP_OBJECTS) $(CORE_OBJECTS:.o=.d) $(APP_OBJECTS:.o=.d) $(CORE_LIBRARY) $(APP_BINARY) $(BUILD_OPTIONS)
+	rm -f $(CORE_OBJECTS) $(APP_OBJECTS) $(CORE_OBJECTS:.o=.d) $(APP_OBJECTS:.o=.d) $(CORE_LIBRARY) $(APP_BINARY) $(APP_ASSETS) $(BUILD_OPTIONS)
 
 -include $(CORE_OBJECTS:.o=.d) $(APP_OBJECTS:.o=.d)

@@ -3,8 +3,8 @@
 
 #include <SDL.h>
 #include <math.h>
-#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { sample_rate = 48000, audio_block = 1024 };
@@ -14,8 +14,7 @@ typedef struct {
     waterfall_view *graphics;
     waterfall_state view;
     SDL_AudioDeviceID microphone;
-    uint64_t demo_sample;
-    double demo_remainder;
+    char *font_path;
     bool dragging;
     bool running;
 } application;
@@ -27,92 +26,42 @@ static const waterfall_state initial_view = {
     .steps_per_semitone = 1,
     .filter_order = 2,
     .palette = WATERFALL_INFERNO,
+    .pointer_x = -1,
+    .pointer_y = -1,
 };
 
-static double pluck(double frequency, double age)
+static char *bundled_font_path(void)
 {
-    static const double harmonics[] = {1.0, 0.46, 0.30, 0.20, 0.13, 0.08};
-    double phase = 6.283185307179586 * frequency * age;
-    double wave = 0.0;
-    for (size_t harmonic = 0; harmonic < sizeof(harmonics) / sizeof(*harmonics); ++harmonic) {
-        wave += harmonics[harmonic] * sin((double)(harmonic + 1) * phase);
+    static const char asset[] = "assets/Manrope.ttf";
+    char *base = SDL_GetBasePath();
+    if (base == NULL) {
+        return NULL;
     }
-    return wave * fmin(1.0, age * 140.0) * exp(-4.3 * age);
+    size_t length = strlen(base) + sizeof(asset);
+    char *path = malloc(length);
+    if (path != NULL) {
+        snprintf(path, length, "%s%s", base, asset);
+    }
+    SDL_free(base);
+    return path;
 }
 
-static void generate_demo(application *app, size_t count)
+static SDL_AudioDeviceID start_microphone(void)
 {
-    static const double melody[] = {
-        220.0, 261.6256, 329.6276, 440.0, 392.0,    329.6276, 293.6648, 261.6256,
-        196.0, 246.9417, 293.6648, 392.0, 349.2282, 293.6648, 246.9417, 220.0,
-    };
-    enum { beat_samples = 15360, phrase_notes = sizeof(melody) / sizeof(*melody) };
-    float block[audio_block];
-    while (count != 0) {
-        size_t length = count < audio_block ? count : audio_block;
-        for (size_t sample = 0; sample < length; ++sample, ++app->demo_sample) {
-            uint64_t beat = app->demo_sample / beat_samples;
-            size_t note = (size_t)(beat % phrase_notes);
-            double age = (double)(app->demo_sample % beat_samples) / sample_rate;
-            double bass_age = (double)(app->demo_sample % (4 * beat_samples)) / sample_rate;
-            double previous =
-                beat == 0 ? 0.0
-                          : pluck(melody[(note + phrase_notes - 1) % phrase_notes], age + 0.32);
-            block[sample] = (float)(0.44 * pluck(melody[note], age) + 0.32 * previous +
-                                    0.25 * pluck(melody[note / 4 * 4] * 0.5, bass_age));
-        }
-        spectrogram_push(app->model, block, length);
-        count -= length;
-    }
-}
-
-static void start_demo(application *app)
-{
-    if (app->microphone != 0) {
-        SDL_CloseAudioDevice(app->microphone);
-        app->microphone = 0;
-    }
-    app->view.microphone = false;
-    app->view.microphone_unavailable = false;
-    app->demo_sample = 0;
-    app->demo_remainder = 0.0;
-    spectrogram_reset(app->model);
-    generate_demo(app, (size_t)(sample_rate * (spectrogram_history_seconds(app->model) + 0.4)));
-}
-
-static void start_microphone(application *app)
-{
-    if (app->microphone != 0) {
-        return;
-    }
-    if (SDL_WasInit(SDL_INIT_AUDIO) == 0 && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         fprintf(stderr, "Cannot initialize microphone audio: %s\n", SDL_GetError());
-        app->view.microphone_unavailable = true;
-        return;
+        return 0;
     }
 
     SDL_AudioSpec desired = {
         .freq = sample_rate, .format = AUDIO_F32SYS, .channels = 1, .samples = 512};
-    app->microphone = SDL_OpenAudioDevice(NULL, 1, &desired, NULL, 0);
-    if (app->microphone == 0) {
+    SDL_AudioDeviceID microphone = SDL_OpenAudioDevice(NULL, 1, &desired, NULL, 0);
+    if (microphone == 0) {
         fprintf(stderr, "Cannot open the default microphone: %s\n", SDL_GetError());
-        app->view.microphone_unavailable = true;
-        return;
+        return 0;
     }
-
-    app->view.microphone = true;
-    app->view.microphone_unavailable = false;
-    spectrogram_reset(app->model);
-    SDL_PauseAudioDevice(app->microphone, app->view.paused);
-}
-
-static void toggle_pause(application *app)
-{
-    app->view.paused = !app->view.paused;
-    if (app->microphone != 0) {
-        SDL_PauseAudioDevice(app->microphone, app->view.paused);
-        SDL_ClearQueuedAudio(app->microphone);
-    }
+    SDL_PauseAudioDevice(microphone, 0);
+    return microphone;
 }
 
 static void apply_filter_settings(application *app, waterfall_state next)
@@ -125,14 +74,14 @@ static void apply_filter_settings(application *app, waterfall_state next)
     spectrogram *model = spectrogram_create(sample_rate, next.steps_per_semitone, next.cutoff_ratio,
                                             next.filter_order);
     if (model == NULL) {
-        app->view.settings_unavailable = true;
+        fprintf(stderr, "Cannot apply the requested filter settings.\n");
         return;
     }
     if (spectrogram_channels(model) != spectrogram_channels(app->model)) {
-        waterfall_view *graphics = waterfall_create(spectrogram_channels(model));
+        waterfall_view *graphics = waterfall_create(spectrogram_channels(model), app->font_path);
         if (graphics == NULL) {
             spectrogram_destroy(model);
-            app->view.settings_unavailable = true;
+            fprintf(stderr, "Cannot render the requested filter settings.\n");
             return;
         }
         waterfall_destroy(app->graphics);
@@ -141,7 +90,6 @@ static void apply_filter_settings(application *app, waterfall_state next)
     spectrogram_destroy(app->model);
     app->model = model;
     app->view = next;
-    app->view.settings_unavailable = false;
 }
 
 static void apply_action(application *app, waterfall_action action)
@@ -152,24 +100,19 @@ static void apply_action(application *app, waterfall_action action)
         app->dragging = true;
         break;
     case WATERFALL_OPTIONS:
+        app->view.ratio_dragging = false;
         app->view.options_open = !app->view.options_open;
-        break;
-    case WATERFALL_PAUSE:
-        toggle_pause(app);
-        break;
-    case WATERFALL_SOURCE:
-        if (action.value == 1) {
-            start_microphone(app);
-        } else if (app->view.microphone || app->view.microphone_unavailable) {
-            start_demo(app);
-        }
         break;
     case WATERFALL_DENSITY:
         next.steps_per_semitone = (size_t)action.value;
         apply_filter_settings(app, next);
         break;
     case WATERFALL_RATIO:
-        next.cutoff_ratio = action.value;
+        app->view.ratio_dragging = true;
+        app->view.ratio_preview = action.value;
+        break;
+    case WATERFALL_AUTO_RATIO:
+        next.cutoff_ratio = 0.0;
         apply_filter_settings(app, next);
         break;
     case WATERFALL_ORDER:
@@ -184,19 +127,8 @@ static void apply_action(application *app, waterfall_action action)
     }
 }
 
-static void update_audio(application *app, double elapsed)
+static void update_audio(application *app)
 {
-    if (app->view.paused) {
-        return;
-    }
-    if (app->microphone == 0) {
-        double samples = fmin(elapsed, 0.12) * sample_rate + app->demo_remainder;
-        size_t whole = (size_t)samples;
-        app->demo_remainder = samples - (double)whole;
-        generate_demo(app, whole);
-        return;
-    }
-
     // Bound the lag and queue size if the window was suspended or the CPU stalled.
     Uint32 available = SDL_GetQueuedAudioSize(app->microphone);
     if (available > sample_rate * sizeof(float) / 4) {
@@ -232,22 +164,13 @@ static void handle_events(application *app, SDL_Window *window)
             case SDLK_ESCAPE:
                 app->running = false;
                 break;
-            case SDLK_m:
-                start_microphone(app);
-                break;
-            case SDLK_d:
-                start_demo(app);
-                break;
-            case SDLK_SPACE:
-                toggle_pause(app);
-                break;
             case SDLK_r:
                 app->view.yaw = initial_view.yaw;
                 app->view.tilt = initial_view.tilt;
                 app->view.zoom = initial_view.zoom;
                 break;
             case SDLK_o:
-                app->view.options_open = !app->view.options_open;
+                apply_action(app, (waterfall_action){WATERFALL_OPTIONS, 0});
                 break;
             default:
                 break;
@@ -257,6 +180,8 @@ static void handle_events(application *app, SDL_Window *window)
             if (event.button.button == SDL_BUTTON_LEFT) {
                 int width, height;
                 SDL_GetWindowSize(window, &width, &height);
+                app->view.pointer_x = event.button.x;
+                app->view.pointer_y = event.button.y;
                 apply_action(app, waterfall_hit_test(&app->view, width, height, event.button.x,
                                                      event.button.y));
             }
@@ -264,10 +189,22 @@ static void handle_events(application *app, SDL_Window *window)
         case SDL_MOUSEBUTTONUP:
             if (event.button.button == SDL_BUTTON_LEFT) {
                 app->dragging = false;
+                app->view.pointer_x = event.button.x;
+                app->view.pointer_y = event.button.y;
+                if (app->view.ratio_dragging) {
+                    app->view.ratio_dragging = false;
+                    waterfall_state next = app->view;
+                    next.cutoff_ratio = waterfall_ratio_at(event.button.x);
+                    apply_filter_settings(app, next);
+                }
             }
             break;
         case SDL_MOUSEMOTION:
-            if (app->dragging && (event.motion.state & SDL_BUTTON_LMASK)) {
+            app->view.pointer_x = event.motion.x;
+            app->view.pointer_y = event.motion.y;
+            if (app->view.ratio_dragging && (event.motion.state & SDL_BUTTON_LMASK)) {
+                app->view.ratio_preview = waterfall_ratio_at(event.motion.x);
+            } else if (app->dragging && (event.motion.state & SDL_BUTTON_LMASK)) {
                 app->view.yaw =
                     fmaxf(-0.88f, fminf(0.88f, app->view.yaw + 0.007f * event.motion.xrel));
                 app->view.tilt =
@@ -283,10 +220,21 @@ static void handle_events(application *app, SDL_Window *window)
             }
             break;
         }
+        case SDL_WINDOWEVENT:
+            if (event.window.event == SDL_WINDOWEVENT_LEAVE) {
+                app->view.pointer_x = -1;
+                app->view.pointer_y = -1;
+            } else if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+                app->dragging = false;
+                app->view.ratio_dragging = false;
+            }
+            break;
         case SDL_AUDIODEVICEREMOVED:
             if (event.adevice.iscapture && event.adevice.which == app->microphone) {
-                start_demo(app);
-                app->view.microphone_unavailable = true;
+                fprintf(stderr, "Microphone disconnected.\n");
+                SDL_CloseAudioDevice(app->microphone);
+                app->microphone = 0;
+                app->running = false;
             }
             break;
         default:
@@ -295,17 +243,38 @@ static void handle_events(application *app, SDL_Window *window)
     }
 }
 
+static SDL_GLContext create_window(SDL_Window **window)
+{
+    const int sample_counts[] = {4, 2, 0};
+    for (size_t i = 0; i < sizeof(sample_counts) / sizeof(*sample_counts); ++i) {
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, sample_counts[i] != 0);
+        SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, sample_counts[i]);
+        *window =
+            SDL_CreateWindow("Freqsens", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1180, 760,
+                             SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+                                 SDL_WINDOW_HIDDEN);
+        if (*window == NULL) {
+            continue;
+        }
+
+        SDL_GLContext context = SDL_GL_CreateContext(*window);
+        if (context != NULL) {
+            SDL_ShowWindow(*window);
+            return context;
+        }
+        SDL_DestroyWindow(*window);
+        *window = NULL;
+    }
+    return NULL;
+}
+
 int main(int argc, char **argv)
 {
-    bool use_microphone = false;
-    if (argc > 1) {
-        if (argc == 2 && strcmp(argv[1], "--mic") == 0) {
-            use_microphone = true;
-        } else {
-            bool help = argc == 2 && strcmp(argv[1], "--help") == 0;
-            fprintf(help ? stdout : stderr, "Usage: %s [--mic]\n", argv[0]);
-            return help ? 0 : 2;
-        }
+    if (argc > 1 && !(argc == 2 && strcmp(argv[1], "--mic") == 0)) {
+        bool help = argc == 2 && strcmp(argv[1], "--help") == 0;
+        fprintf(help ? stdout : stderr,
+                "Usage: %s [--mic]\nCaptures the default microphone on startup.\n", argv[0]);
+        return help ? 0 : 2;
     }
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "Cannot initialize video: %s\n", SDL_GetError());
@@ -317,13 +286,10 @@ int main(int argc, char **argv)
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
-    SDL_Window *window =
-        SDL_CreateWindow("Freqsens", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1180, 760,
-                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
-    SDL_GLContext context = window == NULL ? NULL : SDL_GL_CreateContext(window);
+    SDL_Window *window = NULL;
+    SDL_GLContext context = create_window(&window);
     if (context == NULL) {
         fprintf(stderr, "Cannot open an OpenGL ES 2.0 window: %s\n", SDL_GetError());
-        SDL_DestroyWindow(window);
         SDL_Quit();
         return 1;
     }
@@ -334,30 +300,26 @@ int main(int argc, char **argv)
         .model = spectrogram_create(sample_rate, initial_view.steps_per_semitone,
                                     initial_view.cutoff_ratio, initial_view.filter_order),
         .view = initial_view,
+        .font_path = bundled_font_path(),
         .running = true,
     };
-    if (app.model != NULL) {
-        app.graphics = waterfall_create(spectrogram_channels(app.model));
+    if (app.model != NULL && app.font_path != NULL) {
+        app.graphics = waterfall_create(spectrogram_channels(app.model), app.font_path);
     }
     int status = 0;
     if (app.graphics == NULL) {
         fprintf(stderr, "Cannot initialize the spectrogram.\n");
         status = 1;
     } else {
-        start_demo(&app);
-        if (use_microphone) {
-            start_microphone(&app);
-        }
-        Uint64 previous = SDL_GetPerformanceCounter();
+        app.microphone = start_microphone();
         double ticks_per_second = (double)SDL_GetPerformanceFrequency();
-        while (app.running) {
+        while (app.running && app.microphone != 0) {
             handle_events(&app, window);
             if (!app.running) {
                 break;
             }
             Uint64 now = SDL_GetPerformanceCounter();
-            update_audio(&app, (double)(now - previous) / ticks_per_second);
-            previous = now;
+            update_audio(&app);
             int width, height, pixel_width, pixel_height;
             SDL_GetWindowSize(window, &width, &height);
             SDL_GL_GetDrawableSize(window, &pixel_width, &pixel_height);
@@ -370,12 +332,14 @@ int main(int argc, char **argv)
                 SDL_Delay((Uint32)(1000.0 / 60.0 - frame_ms));
             }
         }
+        status = app.microphone == 0;
     }
 
     if (app.microphone != 0) {
         SDL_CloseAudioDevice(app.microphone);
     }
     waterfall_destroy(app.graphics);
+    free(app.font_path);
     spectrogram_destroy(app.model);
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);

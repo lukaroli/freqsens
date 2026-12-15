@@ -13,8 +13,7 @@ void spectrogram_destroy(spectrogram *model);
 void spectrogram_reset(spectrogram *model);
 void spectrogram_push(spectrogram *model, const float *samples, size_t count);
 size_t spectrogram_channels(const spectrogram *model);
-double spectrogram_history_seconds(const spectrogram *model);
-double spectrogram_delay_seconds(const spectrogram *model);
+double spectrogram_cutoff_ratio(const spectrogram *model);
 const float *spectrogram_row(const spectrogram *model, size_t age);
 
 #endif

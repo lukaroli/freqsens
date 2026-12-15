@@ -18,12 +18,13 @@ test/ - test the optimized against the reference implementation
 
 The standalone C viewer opens on a near-overhead view of the 3D spectrogram.
 New samples enter on the right, and pitch rises from A0 at the bottom to C8
-at the top. The viewer buffers the faster channels to align them with the lowest
-channel's group delay and starts with a silent synthesized demo in Inferno.
+at the top. The viewer starts capturing from the default microphone and displays
+the signal in Inferno. It buffers the faster channels to align them with the
+lowest channel's group delay.
 
-Build with a C11 compiler, Make, pkg-config, SDL2, and OpenGL ES 2.0 development
+Build with a C11 compiler, Make, pkg-config, SDL2, FreeType, and OpenGL ES 2.0 development
 headers. On Debian or Ubuntu, install `build-essential`, `pkg-config`,
-`libsdl2-dev`, and `libgles-dev`.
+`libsdl2-dev`, `libfreetype-dev`, and `libgles-dev`.
 
 ```sh
 make -j
@@ -31,13 +32,16 @@ make -j
 ```
 
 Click the gear or press `O` to overlay the left options panel on the full-window
-spectrogram. It offers Demo or Mic input, 12, 24, or 48 tones per octave, a
-spacing-derived or fixed cutoff ratio, Butterworth orders 1–8, and Inferno,
-Magma, or Viridis. Changing the filter settings starts a new analysis history.
+spectrogram. It offers 12, 24, or 48 tones per octave, Butterworth orders 1–8,
+and Inferno, Magma, or Viridis. Drag the filter ratio slider from 0.5% to
+10% and release to apply it, or select **Auto** for the spacing-derived ratio.
+Changing the filter settings starts a new analysis history.
 
-Use `--mic` or press `M` for microphone input. Press `D` for the demo or `Space`
-to pause. Drag the plot to orbit in 3D, scroll to zoom, press `R` for the
-near-overhead view, and press `Esc` to quit.
+The build copies the bundled Manrope font and its license from `assets/` into
+the app's `assets/` directory next to the executable.
+
+Drag the plot to orbit in 3D, scroll to zoom, press `R` for the near-overhead
+view, and press `Esc` to quit.
 
 `make core` builds `build/src/libfreqsens.a` without the app dependencies.
 Object files mirror `src/` and `app/` under `build/`. The build accepts `CC`, `AR`,

@@ -18,20 +18,19 @@ typedef struct {
     unsigned int filter_order;
     waterfall_palette palette;
     bool options_open;
-    bool microphone;
-    bool paused;
-    bool microphone_unavailable;
-    bool settings_unavailable;
+    bool ratio_dragging;
+    double ratio_preview;
+    int pointer_x;
+    int pointer_y;
 } waterfall_state;
 
 typedef enum {
     WATERFALL_NONE,
     WATERFALL_ORBIT,
     WATERFALL_OPTIONS,
-    WATERFALL_PAUSE,
-    WATERFALL_SOURCE,
     WATERFALL_DENSITY,
     WATERFALL_RATIO,
+    WATERFALL_AUTO_RATIO,
     WATERFALL_ORDER,
     WATERFALL_PALETTE,
 } waterfall_control;
@@ -41,10 +40,11 @@ typedef struct {
     double value;
 } waterfall_action;
 
-waterfall_view *waterfall_create(size_t channels);
+waterfall_view *waterfall_create(size_t channels, const char *font_path);
 void waterfall_destroy(waterfall_view *view);
 waterfall_action waterfall_hit_test(const waterfall_state *state, int width, int height, int x,
                                     int y);
+double waterfall_ratio_at(int x);
 void waterfall_draw(waterfall_view *view, const spectrogram *model, const waterfall_state *state,
                     int width, int height, int pixel_width, int pixel_height);
 
