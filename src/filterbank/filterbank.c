@@ -161,3 +161,13 @@ bool freqsens_filterbank_process(
     return bank != NULL && freqsens_demodulator_process(
         bank->demodulator, samples, sample_count, output, output_stride);
 }
+
+bool freqsens_filterbank_accumulate_power(
+    freqsens_filterbank *bank,
+    const double *samples,
+    size_t sample_count,
+    double *power)
+{
+    return bank != NULL && freqsens_demodulator_accumulate_power(
+        bank->demodulator, samples, sample_count, power);
+}

@@ -71,10 +71,12 @@ uv run --locked --project ref freqsens spectrogram recording.wav spectrogram.png
 cutoff ratio. Use `--default-cutoff` for the spacing-derived cutoff. `response`
 shows magnitude and phase around one channel’s passband.
 
-`spectrogram` reads uncompressed 8-, 16-, 24-, or 32-bit PCM WAV at its recorded
-sample rate and averages the audio channels to mono. It uses A0–C8 and the
-spacing-derived cutoff by default. Set `--start-note` and `--end-note` for a
+`spectrogram` reads 8-, 16-, 24-, or 32-bit integer PCM and 32- or 64-bit
+floating-point WAV at the recorded sample rate and averages the audio channels
+to mono. It uses A0–C8 and the spacing-derived cutoff by default.
+Set `--start-note` and `--end-note` for a
 different pitch range, with all channels at or below the recording's Nyquist
 frequency. Each envelope is shifted earlier by its center-frequency group
-delay and interpolated onto a common time grid. The analysis adds silence at
-the end to account for the delay and plots the recording's original duration.
+delay using linear interpolation between adjacent audio samples before the
+plotting hop is applied. The analysis adds silence at the end to account for
+the delay and plots the recording's original duration.

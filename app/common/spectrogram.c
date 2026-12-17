@@ -3,6 +3,7 @@
 #include "filterbank/filterbank.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,7 +17,6 @@ struct spectrogram {
     size_t history_next;
     size_t raw_next;
     size_t raw_rows;
-    double *magnitudes;
     double *power;
     double *offsets;
     double *raw;
@@ -49,14 +49,19 @@ spectrogram *spectrogram_create(unsigned int sample_rate, size_t steps_per_semit
     const double *delays = freqsens_filterbank_group_delay_seconds(model->bank);
     double max_delay = delays[0];
     size_t channels = model->channels;
-    model->raw_rows = (size_t)ceil(max_delay * sample_rate / (double)model->hop) + 2;
+    double delay_rows = ceil(max_delay * sample_rate / (double)model->hop);
+    if (delay_rows >= (double)(SIZE_MAX / sizeof(double) / channels - 2) ||
+        channels > SIZE_MAX / sizeof(float) / SPECTROGRAM_ROWS) {
+        spectrogram_destroy(model);
+        return NULL;
+    }
+    model->raw_rows = (size_t)delay_rows + 2;
     model->history_db = malloc(SPECTROGRAM_ROWS * channels * sizeof(*model->history_db));
     model->raw = calloc(model->raw_rows * channels, sizeof(*model->raw));
     model->power = calloc(channels, sizeof(*model->power));
     model->offsets = malloc(channels * sizeof(*model->offsets));
-    model->magnitudes = malloc(block_samples * channels * sizeof(*model->magnitudes));
     if (model->history_db == NULL || model->raw == NULL || model->power == NULL ||
-        model->offsets == NULL || model->magnitudes == NULL) {
+        model->offsets == NULL) {
         spectrogram_destroy(model);
         return NULL;
     }
@@ -71,7 +76,6 @@ void spectrogram_destroy(spectrogram *model)
 {
     if (model != NULL) {
         freqsens_filterbank_destroy(model->bank);
-        free(model->magnitudes);
         free(model->offsets);
         free(model->power);
         free(model->raw);
@@ -133,13 +137,7 @@ void spectrogram_push(spectrogram *model, const float *samples, size_t count)
         for (size_t sample = 0; sample < length; ++sample) {
             block[sample] = isfinite(samples[sample]) ? samples[sample] : 0.0;
         }
-        freqsens_filterbank_process(model->bank, block, length, model->magnitudes, model->channels);
-        for (size_t sample = 0; sample < length; ++sample) {
-            const double *row = model->magnitudes + sample * model->channels;
-            for (size_t channel = 0; channel < model->channels; ++channel) {
-                model->power[channel] += row[channel] * row[channel];
-            }
-        }
+        freqsens_filterbank_accumulate_power(model->bank, block, length, model->power);
 
         model->hop_samples += length;
         if (model->hop_samples == model->hop) {

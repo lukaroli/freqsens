@@ -84,7 +84,7 @@ class IQDemodulatorTest(TestCase):
         assert_allclose(output[-1000:, 0], np.abs(baseband[-1000:]), atol=1e-10)
 
     def test_chunked_and_sample_processing_match_a_single_batch(self) -> None:
-        samples = np.random.default_rng(42).standard_normal(257)
+        samples = np.random.default_rng(42).standard_normal(2305)
         whole = IQDemodulator([1000, 400], sample_rate_hz=8000, cutoff_ratio=0.05)
         stream = IQDemodulator([1000, 400], sample_rate_hz=8000, cutoff_ratio=0.05)
 
@@ -111,6 +111,7 @@ class IQDemodulatorTest(TestCase):
             ([440], float("inf"), 0.05),
             ([440], 8000, 0),
             ([4000], 8000, 1),
+            ([440], 8000, 1e-12),
         ]
         for frequencies, sample_rate, cutoff_ratio in cases:
             with (

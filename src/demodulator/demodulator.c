@@ -14,12 +14,11 @@
 #endif
 
 static const double pi = 3.14159265358979323846;
-enum { oscillator_planes = 7, section_planes = 9, normalize_interval = 1024 };
+enum { oscillator_planes = 7, section_planes = 7, normalize_interval = 1024 };
 
 struct biquad {
     double *b0;
-    double *b1;
-    double *b2;
+    bool first_order;
     double *a1;
     double *a2;
     double *delay_i1;
@@ -65,8 +64,6 @@ static void assign_planes(freqsens_demodulator *bank)
     for (size_t section = 0; section < bank->section_count; ++section) {
         struct biquad *filter = &bank->sections[section];
         filter->b0 = take_plane(&next, count);
-        filter->b1 = take_plane(&next, count);
-        filter->b2 = take_plane(&next, count);
         filter->a1 = take_plane(&next, count);
         filter->a2 = take_plane(&next, count);
         filter->delay_i1 = take_plane(&next, count);
@@ -85,6 +82,7 @@ static bool design_sections(
     for (size_t section = 0; section < bank->section_count; ++section) {
         struct biquad *filter = &bank->sections[section];
         bool first_order = odd_order && section == 0;
+        filter->first_order = first_order;
         double angle = pi * (2.0 * (double)section + !odd_order) / (2.0 * order);
         double damping_factor = first_order ? 1.0 : 2.0 * cos(angle);
         delay_factor += damping_factor;
@@ -94,7 +92,6 @@ static bool design_sections(
             if (first_order) {
                 double scale = 1.0 / (1.0 + warped);
                 filter->b0[channel] = warped * scale;
-                filter->b1[channel] = filter->b0[channel];
                 filter->a1[channel] = (warped - 1.0) * scale;
                 if (fabs(filter->a1[channel]) >= 1.0) {
                     return false;
@@ -110,8 +107,6 @@ static bool design_sections(
                 }
 
                 filter->b0[channel] = squared * scale;
-                filter->b1[channel] = 2.0 * filter->b0[channel];
-                filter->b2[channel] = filter->b0[channel];
                 filter->a1[channel] = a1;
                 filter->a2[channel] = a2;
             }
@@ -260,8 +255,6 @@ static void filter_section(
     size_t count)
 {
     const double *restrict b0 = filter->b0;
-    const double *restrict b1 = filter->b1;
-    const double *restrict b2 = filter->b2;
     const double *restrict a1 = filter->a1;
     const double *restrict a2 = filter->a2;
     double *restrict i1 = filter->delay_i1;
@@ -269,30 +262,42 @@ static void filter_section(
     double *restrict q1 = filter->delay_q1;
     double *restrict q2 = filter->delay_q2;
 
-    // Transposed direct form II with the same coefficients for both arms.
+    // The bilinear Butterworth numerators are b0 * [1, 1] or b0 * [1, 2, 1].
+    if (filter->first_order) {
+        FREQSENS_SIMD
+        for (size_t channel = 0; channel < count; ++channel) {
+            double x = b0[channel] * signal_i[channel];
+            double y = b0[channel] * signal_q[channel];
+            double i = x + i1[channel];
+            double q = y + q1[channel];
+            i1[channel] = x - a1[channel] * i;
+            q1[channel] = y - a1[channel] * q;
+            signal_i[channel] = i;
+            signal_q[channel] = q;
+        }
+        return;
+    }
+
     FREQSENS_SIMD
     for (size_t channel = 0; channel < count; ++channel) {
-        double x = signal_i[channel];
-        double y = signal_q[channel];
-        double i = b0[channel] * x + i1[channel];
-        double q = b0[channel] * y + q1[channel];
-        i1[channel] = b1[channel] * x - a1[channel] * i + i2[channel];
-        q1[channel] = b1[channel] * y - a1[channel] * q + q2[channel];
-        i2[channel] = b2[channel] * x - a2[channel] * i;
-        q2[channel] = b2[channel] * y - a2[channel] * q;
+        double x = b0[channel] * signal_i[channel];
+        double y = b0[channel] * signal_q[channel];
+        double i = x + i1[channel];
+        double q = y + q1[channel];
+        i1[channel] = 2.0 * x - a1[channel] * i + i2[channel];
+        q1[channel] = 2.0 * y - a1[channel] * q + q2[channel];
+        i2[channel] = x - a2[channel] * i;
+        q2[channel] = y - a2[channel] * q;
         signal_i[channel] = i;
         signal_q[channel] = q;
     }
 }
 
-static void write_magnitudes(
-    const double *restrict i, const double *restrict q, double *restrict output, size_t count)
+static void filter_sample(freqsens_demodulator *bank, double sample)
 {
-    FREQSENS_SIMD
-    for (size_t channel = 0; channel < count; ++channel) {
-        double x = i[channel];
-        double y = q[channel];
-        output[channel] = sqrt(x * x + y * y);
+    mix_sample(bank, sample);
+    for (size_t section = 0; section < bank->section_count; ++section) {
+        filter_section(&bank->sections[section], bank->signal_i, bank->signal_q, bank->channel_count);
     }
 }
 
@@ -316,11 +321,35 @@ bool freqsens_demodulator_process(
     }
 
     for (size_t sample = 0; sample < sample_count; ++sample) {
-        mix_sample(bank, samples[sample]);
-        for (size_t section = 0; section < bank->section_count; ++section) {
-            filter_section(&bank->sections[section], bank->signal_i, bank->signal_q, count);
+        filter_sample(bank, samples[sample]);
+        double *restrict row = output + sample * output_stride;
+        FREQSENS_SIMD
+        for (size_t channel = 0; channel < count; ++channel) {
+            double x = bank->signal_i[channel];
+            double y = bank->signal_q[channel];
+            row[channel] = sqrt(x * x + y * y);
         }
-        write_magnitudes(bank->signal_i, bank->signal_q, output + sample * output_stride, count);
+    }
+    return true;
+}
+
+bool freqsens_demodulator_accumulate_power(
+    freqsens_demodulator *bank,
+    const double *samples,
+    size_t sample_count,
+    double *restrict power)
+{
+    if (bank == NULL || (sample_count != 0 && (samples == NULL || power == NULL))) {
+        return false;
+    }
+    for (size_t sample = 0; sample < sample_count; ++sample) {
+        filter_sample(bank, samples[sample]);
+        FREQSENS_SIMD
+        for (size_t channel = 0; channel < bank->channel_count; ++channel) {
+            double x = bank->signal_i[channel];
+            double y = bank->signal_q[channel];
+            power[channel] += x * x + y * y;
+        }
     }
     return true;
 }

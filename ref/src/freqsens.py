@@ -202,7 +202,13 @@ def plot_frequency_response(
     _save_png(figure, output_path)
 
 
-def _pcm_to_mono(data: bytes, sample_width: int, channels: int) -> NDArray[np.float64]:
+def _wav_to_mono(
+    data: bytes, sample_width: int, channels: int, floating_point: bool
+) -> NDArray[np.float64]:
+    if floating_point:
+        values = np.frombuffer(data, dtype=f"=f{sample_width}")
+        return values.reshape(-1, channels).mean(axis=1, dtype=np.float64)
+
     if sample_width == 1:
         samples = np.frombuffer(data, dtype=np.uint8).astype(np.int16) - 128
     elif sample_width == 3:
@@ -230,15 +236,29 @@ def _spectrogram_frames(
 
     sample_rate = audio.getframerate()
     sample_width = audio.getsampwidth()
-    if sample_width not in (1, 2, 3, 4):
+    floating_point = audio.getformat() == wave.WAVE_FORMAT_IEEE_FLOAT
+    if floating_point and sample_width not in (4, 8):
+        raise ValueError("floating-point WAV samples must use 32 or 64 bits")
+    if not floating_point and sample_width not in (1, 2, 3, 4):
         raise ValueError("WAV samples must use 8-, 16-, 24-, or 32-bit PCM")
     channels = audio.getnchannels()
     delay_samples = bank.group_delay_seconds * sample_rate
     frame_count = (sample_count - 1) // hop_size + 1
-    total_frames = frame_count + ceil(float(delay_samples.max()) / hop_size)
-    # Pad the recording with silence to finish the delayed envelopes at the tail.
-    total_samples = max(sample_count, (total_frames - 1) * hop_size + 1)
-    frames = np.empty((total_frames, delay_samples.size), dtype=np.float64)
+    last_position = (frame_count - 1) * hop_size
+    total_samples = max(
+        sample_count, last_position + ceil(float(delay_samples.max())) + 1
+    )
+    aligned = np.zeros((frame_count, delay_samples.size), dtype=np.float64)
+
+    # Interpolate between adjacent audio samples before decimating. The two
+    # samples of a fractional delay may arrive in different input blocks.
+    taps: list[tuple[int, int, float]] = []
+    for channel, delay in enumerate(delay_samples):
+        whole = int(delay)
+        fraction = float(delay) - whole
+        taps.append((channel, whole, 1 - fraction))
+        if fraction:
+            taps.append((channel, whole + 1, fraction))
 
     for start in range(0, total_samples, 8192):
         block_size = min(8192, total_samples - start)
@@ -248,22 +268,18 @@ def _spectrogram_frames(
             raise ValueError("truncated WAV sample data")
 
         samples = np.zeros(block_size, dtype=np.float64)
-        samples[:read_size] = _pcm_to_mono(data, sample_width, channels)
-        first_sample = -start % hop_size
-        block_frames = bank.process(samples)[first_sample::hop_size]
-        first_frame = (start + first_sample) // hop_size
-        frames[first_frame : first_frame + len(block_frames)] = block_frames
+        samples[:read_size] = _wav_to_mono(data, sample_width, channels, floating_point)
+        block = bank.process(samples)
+        for channel, offset, weight in taps:
+            first = max(0, (start - offset + hop_size - 1) // hop_size)
+            if first >= frame_count:
+                continue
+            index = first * hop_size + offset - start
+            stop = last_position + offset - start + 1
+            values = block[index:stop:hop_size, channel]
+            aligned[first : first + values.size, channel] += weight * values
 
-    positions = np.arange(total_frames, dtype=np.float64) * hop_size
-    plot_positions = positions[:frame_count]
-    # Sample the original envelopes later to place each event earlier on the plot.
-    aligned = np.column_stack(
-        [
-            np.interp(plot_positions + delay, positions, frames[:, channel])
-            for channel, delay in enumerate(delay_samples)
-        ]
-    )
-    return plot_positions / sample_rate, aligned
+    return np.arange(frame_count) * hop_size / sample_rate, aligned
 
 
 def plot_spectrogram(
@@ -277,7 +293,7 @@ def plot_spectrogram(
     filter_order: int = 2,
     hop_size: int = 128,
 ) -> None:
-    """Plot time-aligned magnitudes from an uncompressed PCM WAV recording."""
+    """Plot time-aligned magnitudes from an uncompressed WAV recording."""
     if audio_path.resolve() == output_path.resolve():
         raise ValueError("the input WAV and output PNG must use different paths")
 
@@ -363,9 +379,9 @@ def main(argv: list[str] | None = None) -> None:
     spectrogram = commands.add_parser(
         "spectrogram",
         parents=[order_options],
-        help="plot a delay-aligned PCM WAV spectrogram",
+        help="plot a delay-aligned WAV spectrogram",
     )
-    spectrogram.add_argument("audio", type=Path, help="input PCM WAV")
+    spectrogram.add_argument("audio", type=Path, help="input uncompressed WAV")
     spectrogram.add_argument("output", type=Path, help="output PNG")
     spectrogram.add_argument("--start-note", default="A0")
     spectrogram.add_argument("--end-note", default="C8")

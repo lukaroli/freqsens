@@ -51,4 +51,15 @@ bool freqsens_demodulator_process(
     double *output,
     size_t output_stride);
 
+/*
+ * Advance the same stream and add the sum of I² + Q² to each channel's
+ * accumulator. Provide channel_count doubles, initially zero for a new
+ * window. The same input and non-overlap rules apply as for process.
+ */
+bool freqsens_demodulator_accumulate_power(
+    freqsens_demodulator *bank,
+    const double *samples,
+    size_t sample_count,
+    double *power);
+
 #endif

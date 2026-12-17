@@ -3,6 +3,8 @@ from math import cos, isfinite, pi, tau
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+_NORMALIZE_INTERVAL = 1024
+
 
 class IQDemodulator:
     """Track selected frequencies in a stream of real-valued samples.
@@ -57,6 +59,8 @@ class IQDemodulator:
             scale = 1 / (1 + warped_cutoff)
             b0 = warped_cutoff * scale
             a1 = (warped_cutoff - 1) * scale
+            if np.any(np.abs(a1) >= 1):
+                raise ValueError("cutoff produces an unstable first-order section")
             zero = np.zeros_like(warped_cutoff)
             sections.append((b0, b0, zero, a1, zero))
 
@@ -69,6 +73,9 @@ class IQDemodulator:
             b0 = cutoff_squared * scale
             a1 = 2 * (cutoff_squared - 1) * scale
             a2 = (1 - damping + cutoff_squared) * scale
+            # Reject poles rounded onto or outside the unit circle in float64.
+            if np.any((np.abs(a2) >= 1) | (1 + a1 + a2 <= 0) | (1 - a1 + a2 <= 0)):
+                raise ValueError("cutoff produces an unstable second-order section")
             sections.append((b0, 2 * b0, b0, a1, a2))
             delay_factor += damping_factor
 
@@ -77,8 +84,10 @@ class IQDemodulator:
         self._frequencies_hz = targets.copy()
         # Center-frequency group delays add across the cascade.
         self._group_delay_seconds = delay_factor / (2 * warped_cutoff) / sample_rate_hz
-        self._phase_step = tau * normalized_frequencies
-        self._phase = np.zeros(targets.size, dtype=np.float64)
+        self._rotation = np.exp(-1j * tau * normalized_frequencies)
+        self._rotation[normalized_frequencies == 0.5] = -1
+        self._oscillator = np.ones(targets.size, dtype=np.complex128)
+        self._until_normalize = _NORMALIZE_INTERVAL
         self._delay_1 = np.zeros((len(sections), targets.size), dtype=np.complex128)
         self._delay_2 = np.zeros_like(self._delay_1)
 
@@ -110,8 +119,12 @@ class IQDemodulator:
         if not isfinite(sample):
             raise ValueError("sample must be finite")
 
-        filtered = sample * np.exp(-1j * self._phase)
-        self._phase = (self._phase + self._phase_step) % tau
+        filtered = sample * self._oscillator
+        self._oscillator *= self._rotation
+        self._until_normalize -= 1
+        if self._until_normalize == 0:
+            self._oscillator /= np.abs(self._oscillator)
+            self._until_normalize = _NORMALIZE_INTERVAL
 
         # Transposed direct form II with the same real coefficients for I and Q.
         for section, (b0, b1, b2, a1, a2) in enumerate(self._sections):
@@ -132,7 +145,7 @@ class IQDemodulator:
         if not np.all(np.isfinite(values)):
             raise ValueError("samples must be finite")
 
-        magnitudes = np.empty((values.size, self._phase.size), dtype=np.float64)
+        magnitudes = np.empty((values.size, self._oscillator.size), dtype=np.float64)
         for index, sample in enumerate(values):
             magnitudes[index] = self.process_sample(float(sample))
         return magnitudes
